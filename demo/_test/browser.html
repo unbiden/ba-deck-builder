@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>浏览器交互测试</title>
+<style>
+  body{background:#0A0E0B;color:#E7F8E5;font:12px monospace;margin:0}
+  .app{max-width:560px}
+  #result{position:fixed;inset:0;background:#0A0E0B;color:#7CFF81;padding:8px;margin:0;
+          white-space:pre-wrap;z-index:9999;overflow:auto;font:11px/1.5 monospace}
+  #result .f{color:#FF4438}
+</style>
+</head>
+<body>
+<div class="app" id="app"></div>
+<div class="toast" id="toast"></div>
+<pre id="result">running…</pre>
+
+<script src="../core/deck.js"></script>
+<script src="../core/rules.js"></script>
+<script src="../core/mod-visuals.js"></script>
+<script src="../core/codec.js"></script>
+<script src="../core/store.js"></script>
+<script src="../data.js"></script>
+<script src="../my_decks.js"></script>
+<script src="../app.js"></script>
+<script>
+/* 真·浏览器交互测试：全部用真实 DOM 事件，专门覆盖无头 shim 测不到的路径
+ * （事件冒泡、重绘后的元素失效、弹层遮挡等） */
+(function () {
+  var log = [], fails = 0;
+  function ok(name, cond, extra) {
+    if (cond) log.push('OK   ' + name);
+    else { log.push('FAIL ' + name + (extra !== undefined ? ' :: ' + extra : '')); fails++; }
+  }
+  function q(sel, root) { return (root || document).querySelector(sel); }
+  function qa(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  function click(el, label) {
+    if (!el) { ok('找不到元素' + (label ? '：' + label : ''), false); return false; }
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+    return true;
+  }
+  function card(uid) { return q('.ucard[data-uid="' + uid + '"]'); }
+
+  try {
+    var dbg = window.BA_DEBUG, D = window.BA_DATA;
+
+    ok('core 模块已在浏览器加载', !!(window.BACore && BACore.rules && BACore.store && BACore.deck));
+    ok('规则层拿到了数据', !!BACore.rules.getData());
+
+    /* ---------- 进入配卡页 ---------- */
+    var deck = dbg.newDeck(1);
+    deck.id = 'bt1'; deck.name = '浏览器测试'; deck.specs = [8, 15];
+    dbg.upsertDeck(deck);
+    dbg.setView({ name: 'build', deck: deck, section: 'veh', q: '', dirty: false });
+    dbg.render();
+    ok('配卡页渲染出卡片', qa('.ucard').length > 0, qa('.ucard').length + ' 张');
+
+    /* ---------- ① 点击缩略图数量 +1 ---------- */
+    var first = q('.ucard');
+    var uid = Number(first.getAttribute('data-uid'));
+    click(q('.thumb', first), '缩略图');
+    ok('点缩略图 +1', deck.entries[uid] === 1, deck.entries[uid]);
+
+    /* ---------- ② 重绘后出现步进器 ---------- */
+    var c2 = card(uid);
+    ok('出现 −/+ 步进器', !!q('.qtybox', c2) && !!q('[data-act=minus]', c2) && !!q('[data-act=plus]', c2));
+
+    /* ---------- ③ 关键：点减号不能冒泡到缩略图 ---------- */
+    click(q('.thumb', card(uid)), '缩略图');      // 1 -> 2
+    ok('再点缩略图 -> 2', deck.entries[uid] === 2, deck.entries[uid]);
+    click(q('[data-act=minus]', card(uid)), '减号');
+    ok('点减号 -1 且没有冒泡误解', deck.entries[uid] === 1, deck.entries[uid]);
+    click(q('[data-act=plus]', card(uid)), '加号');
+    ok('点加号 +1', deck.entries[uid] === 2, deck.entries[uid]);
+    click(q('[data-act=minus]', card(uid)), '减号');
+    click(q('[data-act=minus]', card(uid)), '减号');
+    ok('减到 0 移出卡组', !deck.entries[uid] && !card(uid).classList.contains('picked'),
+      deck.entries[uid]);
+
+    /* ---------- ④ 点名字打开单位面板 ---------- */
+    click(q('.uname', card(uid)), '单位名');
+    var sheet = q('.sheet');
+    ok('点名字打开单位面板', !!sheet);
+    var segs = qa('[data-tab]', sheet || document);
+    ok('面板有参数/武器/改装页签', segs.length >= 3, segs.length + ' 个');
+    click(qa('[data-tab]', sheet).filter(function (b) { return b.getAttribute('data-tab') === 'weapons'; })[0], '武器页签');
+    ok('切到武器页后内容变化', /turret/.test(q('.sheet-card').innerHTML), '');
+    click(q('.sheet [data-act=close]'), '关闭');
+    ok('关闭后弹层消失', !q('.sheet'));
+
+    /* ---------- ⑤ 点改装图标打开单槽快选 ---------- */
+    var modCard = qa('.ucard').filter(function (n) { return q('.umod', n); })[0];
+    ok('找到带改装的卡片', !!modCard);
+    var muid = Number(modCard.getAttribute('data-uid'));
+    click(q('.umod', modCard), '改装图标');
+    ok('改装面板打开', !!q('.sheet'));
+    ok('面板里列了选项', qa('.sheet .mopt').length > 0, qa('.sheet .mopt').length);
+    var target = qa('.sheet .mopt').filter(function (b) { return !b.classList.contains('on'); })[0];
+    if (target) {
+      click(target, '改装选项');
+      ok('选中改装后写进卡组', !!(deck.mods[muid] && Object.keys(deck.mods[muid]).length), JSON.stringify(deck.mods[muid] || {}));
+      ok('卡片改装行变绿', !!q('.umods.dirty', card(muid)));
+    } else ok('该槽没有可切换的选项（跳过）', true);
+    click(q('.sheet [data-act=close]'), '关闭');
+    ok('改装面板可关闭', !q('.sheet'));
+
+    /* ---------- ⑥ 卡组抽屉 ---------- */
+    click(q('#deckbtn'), '卡组按钮');
+    ok('卡组抽屉打开', !!q('.sheet .dlist'));
+    click(q('.sheet [data-act=close]'), '关闭');
+    ok('抽屉可关闭', !q('.sheet'));
+
+    /* ---------- ⑦ 返回：未保存要确认 ---------- */
+    ok('编辑后处于未保存状态', dbg.isDirty());
+    window.confirm = function () { return false; };
+    click(q('#back'), '返回');
+    ok('选「不放弃」仍留在配卡页', dbg.getView().name === 'build');
+    window.confirm = function () { return true; };
+    click(q('#back'), '返回');
+    ok('确认放弃后回到列表', dbg.getView().name === 'list');
+    ok('放弃后存储里仍是空卡组', (function () {
+      var s = dbg.loadDecks().filter(function (d) { return d.id === 'bt1'; })[0];
+      return s && Object.keys(s.entries || {}).length === 0;
+    })());
+
+    /* ---------- ⑧ 完成才落盘 ---------- */
+    dbg.setView({ name: 'build', deck: deck, section: 'veh', q: '', dirty: false });
+    dbg.render();
+    click(q('.thumb', q('.ucard')), '缩略图');
+    var saved0 = dbg.loadDecks().filter(function (d) { return d.id === 'bt1'; })[0];
+    ok('「完成」之前不落盘', Object.keys(saved0.entries || {}).length === 0);
+    click(q('#done'), '完成');
+    var saved1 = dbg.loadDecks().filter(function (d) { return d.id === 'bt1'; })[0];
+    ok('按完成后写入存储', Object.keys(saved1.entries || {}).length === 1,
+      JSON.stringify(saved1.entries));
+    ok('完成后进入详情页', /校验/.test(document.getElementById('app').innerHTML));
+    ok('详情页显示分享口令', document.getElementById('app').innerHTML.indexOf('BA3.') > 0);
+  } catch (e) {
+    log.push('FAIL 运行时异常 :: ' + e.message + ' @ ' + (e.stack || '').split('\n')[1]);
+    fails++;
+  }
+
+  var out = document.getElementById('result');
+  out.innerHTML = log.map(function (s) {
+    return s.indexOf('FAIL') === 0 ? '<span class="f">' + s + '</span>' : s;
+  }).join('\n') + '\n\nTOTAL ' + (log.length - fails) + ' passed, ' + fails + ' failed';
+  document.title = fails ? 'BROWSER-TEST-FAIL' : 'BROWSER-TEST-PASS';
+})();
+</script>
+</body>
+</html>

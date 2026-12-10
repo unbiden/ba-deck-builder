@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0D1216">
+<title>断箭 · 配卡台</title>
+<link rel="stylesheet" href="ui.css">
+<link rel="stylesheet" href="loadout.css">
+</head>
+<body>
+<div class="app" id="app" role="main"></div>
+<div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
+<!-- 逻辑层：纯函数，零依赖，可被小程序直接 require 复用 -->
+<script src="core/deck.js"></script>
+<script src="core/rules.js"></script>
+<script src="core/mod-visuals.js"></script>
+<script src="core/codec.js"></script>
+<script src="core/store.js"></script>
+<script src="core/native-storage.js"></script>
+<!-- 数据 -->
+<script src="data.js"></script>
+<script src="my_decks.js"></script>
+<!-- 视图层 -->
+<script src="app.js"></script>
+<!-- 演示数据与深链（仅 demo 用，小程序移植不需要） -->
+<script src="dev.js"></script>
+</body>
+</html>

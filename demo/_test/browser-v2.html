@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BROWSER-V2-RUNNING</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101513;color:#ecf0eb;font:14px/1.5 system-ui,sans-serif}
+header{padding:16px;border-bottom:1px solid #344039}h1{margin:0 0 6px;font-size:18px}p{margin:0;color:#a9b8ae}
+main{display:flex;align-items:flex-start;flex-wrap:wrap;gap:20px;padding:16px}#frame-wrap{flex:0 0 auto;max-width:100%;overflow:auto}
+iframe{display:block;width:390px;height:900px;border:0;background:#080d0a}
+#result{flex:1 1 440px;min-width:0;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 ui-monospace,monospace}
+</style>
+</head>
+<body>
+<header><h1>断箭配卡台 · 2.2 浏览器回归</h1><p>测试会点击真实页面、检查改装并清理本轮创建的卡组。</p></header>
+<main><div id="frame-wrap"><iframe id="qa-frame" title="配卡器测试视口"></iframe></div><pre id="result">RUNNING…</pre></main>
+<script>
+(function () {
+  'use strict';
+  var frame = document.getElementById('qa-frame'), output = document.getElementById('result');
+  var log = [], assertions = 0, failed = 0, errors = [], stepErrors = [], createdIds = [], existingIds = [], beforeStore;
+  var token = 'UI QA ' + Date.now().toString(36), fw, doc, dbg;
+  var state = window.BA_BROWSER_QA = { done:false, passed:0, failed:0, log:log, errors:errors, stepErrors:stepErrors };
+  function print() { output.textContent = log.join('\n') + '\n\n' + (state.done ? 'TOTAL ' + state.passed + ' passed, ' + failed + ' failed' : 'RUNNING…'); }
+  function ok(label, condition, detail) {
+    assertions++; if (!condition) failed++;
+    log.push((condition ? 'OK   ' : 'FAIL ') + label + (detail === undefined ? '' : ' :: ' + detail)); print();
+  }
+  function need(condition, message) { if (!condition) throw new Error(message); }
+  function q(selector, root) { return (root || doc).querySelector(selector); }
+  function qa(selector, root) { return Array.prototype.slice.call((root || doc).querySelectorAll(selector)); }
+  function click(element, label) {
+    need(element, 'Missing control: ' + label); need(!element.disabled, 'Disabled control: ' + label);
+    if (element.focus) element.focus({preventScroll:true}); element.click();
+  }
+  function input(selector, value) {
+    var element = q(selector); need(element, 'Missing input: ' + selector);
+    element.focus({preventScroll:true}); element.value = value;
+    element.dispatchEvent(new fw.Event('input', {bubbles:true}));
+  }
+  function select(selector, value) {
+    var element = q(selector); need(element, 'Missing select: ' + selector); element.value = value;
+    element.dispatchEvent(new fw.Event('change', {bubbles:true}));
+  }
+  function pause() { return new Promise(function (resolve) { setTimeout(resolve, 60); }); }
+  function card(uid) { return q('.ucard[data-uid="' + uid + '"]'); }
+  function currentDeck() { return dbg.getView().deck; }
+  function saved(id) { return dbg.loadDecks().filter(function (d) { return d.id === id; })[0]; }
+  function remember() {
+    var d = currentDeck();
+    if (d && createdIds.indexOf(d.id) < 0 && existingIds.indexOf(d.id) < 0) createdIds.push(d.id);
+    return d;
+  }
+  function closeSheet() { var sheet = q('.sheet'); if (sheet) click(q('[data-act="close"]', sheet), '关闭面板'); }
+  function escapeKey() { doc.dispatchEvent(new fw.KeyboardEvent('keydown', {key:'Escape', bubbles:true, cancelable:true})); }
+  function checkPageCopy(page) {
+    var pageText = q('#app').innerText;
+    var oldCopy = /你的战术|你的作战序列|从一个想法|第一支编成|定义你的作战风格|每个选择，都决定战局|每一份战力|尽在掌握|按你的习惯配卡|OPERATION OVERVIEW|BUILD YOUR STRATEGY|KNOW YOUR ARSENAL|PREFERENCES|BROKEN ARROW \/ DECK BUILDER/;
+    ok(page + '没有旧标语和展示性统计', !oldCopy.test(pageText) && !/\d+\s*(本机卡组|个?作战单位)/.test(pageText) && !q('.eyebrow, .hero-stat'));
+  }
+  async function atWidths(label) {
+    for (var i = 0; i < 3; i++) {
+      var width = [320,390,450][i]; frame.style.width = width + 'px'; await pause();
+      var actual = fw.innerWidth, scroll = doc.documentElement.scrollWidth;
+      ok(label + ' @' + width + 'px 无页面横向溢出', scroll <= actual + 1, scroll + '/' + actual);
+    }
+    frame.style.width = '390px'; await pause();
+  }
+  async function section(name, fn) {
+    log.push('\n[' + name + ']'); print();
+    try { await fn(); } catch (error) { ok(name + ' completed', false, error.message); stepErrors.push(error.stack || error.message); }
+  }
+  frame.onload = async function () {
+    fw = frame.contentWindow; doc = fw.document; dbg = fw.BA_DEBUG;
+    if (!dbg) { ok('产品脚本加载', false, 'BA_DEBUG absent'); finish(); return; }
+    ok('改装样式表已载入', Array.from(doc.styleSheets).some(function (s) { return /\/loadout\.css$/.test(s.href || ''); }));
+    fw.addEventListener('error', function (event) { errors.push(event.message || 'window.error'); });
+    fw.addEventListener('unhandledrejection', function (event) { errors.push(String(event.reason)); });
+    existingIds = dbg.loadDecks().map(function (d) { return d.id; }); beforeStore = dbg.store.dump();
+    var uid, deckId, modUid, modSlot, chosenMod, originalCode, sourceSnapshot;
+
+    await section('首页与新建', async function () {
+      checkPageCopy('首页');
+      ok('首页未筛选时没有重复的卡组总计', !q('#deck-count') || !q('#deck-count').innerText.trim());
+      ok('首页提供新建与口令导入', !!q('#new') && !!q('#importcode')); await atWidths('首页');
+      click(q('#new'), '新建卡组'); checkPageCopy('新建'); ok('未满两个专精不能开始', q('#go').disabled === true);
+      var countries = qa('button', q('#nat')); need(countries.length >= 2, 'Country buttons absent'); click(countries[0], '国家');
+      var specs = qa('button', q('#spec')); need(specs.length >= 2, 'Specialization buttons absent');
+      click(specs[0], '专精一'); click(qa('button', q('#spec'))[1], '专精二'); input('#dname', token);
+      ok('两专精后允许开始', !q('#go').disabled); await atWidths('新建'); click(q('#go'), '开始配卡');
+      var deck = remember(); deckId = deck.id; checkPageCopy('配卡');
+      ok('国家、专精和名称保留', deck.country === fw.BA_DATA.countries[0].id && deck.specs.length === 2 && deck.name === token);
+      ok('进入配卡并显示单位', !!q('#grid') && qa('.ucard').length > 0);
+      var tab = q('[data-sec="veh"]'); if (tab) click(tab, '载具分区'); await atWidths('配卡');
+    });
+    await section('详情不加卡与明确加减', async function () {
+      var first = q('.ucard'); need(first, 'Unit card absent'); uid = Number(first.getAttribute('data-uid'));
+      var before = JSON.stringify(currentDeck().entries); click(q('.thumb', first), '单位图片');
+      ok('图片只开详情，不改数量', !!q('.sheet') && JSON.stringify(currentDeck().entries) === before);
+      var sheet = q('.sheet');
+      ok('面板具备模态语义', sheet.getAttribute('role') === 'dialog' || !!q('[role="dialog"]', sheet));
+      ok('面板声明 aria-modal', sheet.getAttribute('aria-modal') === 'true' || !!q('[aria-modal="true"]', sheet));
+      var initialClose = q('[data-act="close"]', sheet), initialFocused = doc.activeElement === initialClose;
+      doc.activeElement.dispatchEvent(new fw.KeyboardEvent('keydown', {key:'Tab',shiftKey:true,bubbles:true,cancelable:true}));
+      var closingButtons = qa('[data-act="close"]', sheet);
+      ok('详情初始聚焦关闭按钮且 Shift+Tab 在面板内循环', initialFocused && doc.activeElement === closingButtons[closingButtons.length-1]);
+      click(q('[data-unit-plus]', sheet), '详情加入单位'); await pause();
+      ok('详情数量增加重绘后恢复按钮焦点', currentDeck().entries[uid] === 1 && doc.activeElement === q('[data-unit-plus]', sheet));
+      click(q('[data-unit-minus]', sheet), '恢复未加入状态');
+      closeSheet();
+      var opener = q('.uname', card(uid)); click(opener, '单位名称'); ok('名称可打开详情', !!q('.sheet'));
+      escapeKey(); await pause(); ok('Escape 关闭面板并恢复焦点', !q('.sheet') && doc.activeElement === opener);
+      click(q('[data-act="add"]', card(uid)), '明确加入'); ok('加入按钮数量 +1', currentDeck().entries[uid] === 1);
+      if (dbg.unitLimit(dbg.UNIT[uid], currentDeck()) > 1) {
+        click(q('[data-act="plus"]', card(uid)), '增加数量'); ok('加号只增加一次', currentDeck().entries[uid] === 2);
+      }
+      var count = currentDeck().entries[uid]; click(q('[data-act="minus"]', card(uid)), '减少数量');
+      ok('减号不触发图片行为', (currentDeck().entries[uid] || 0) === count - 1 && !q('.sheet'));
+      if (!currentDeck().entries[uid]) click(q('[data-act="add"]', card(uid)), '重新加入');
+      ok('草稿未写入已保存卡组', Object.keys(saved(deckId).entries).length === 0);
+    });
+    await section('搜索、清空、已选和排序', async function () {
+      input('#q', 'qa-no-such-unit-' + token); ok('无匹配结果有状态提示', qa('.ucard').length === 0 && !!q('#result-count'));
+      click(q('#clear-search'), '清空搜索'); ok('清空搜索恢复列表', q('#q').value === '' && qa('.ucard').length > 0);
+      click(q('#only-picked'), '只看已选');
+      ok('只显示已选单位', qa('.ucard').length > 0 && qa('.ucard').every(function (n) { return !!currentDeck().entries[n.getAttribute('data-uid')]; }));
+      click(q('#only-picked'), '恢复全部'); select('#sort-units', 'name');
+      var names = qa('.ucard .uname').map(function (n) { return n.textContent.trim(); });
+      ok('名称排序生效', names.length > 0 && names.every(function (n,i) { return !i || names[i-1].localeCompare(n,'zh-CN') <= 0; }));
+      select('#sort-units', 'selected'); ok('已选优先生效', !!currentDeck().entries[q('.ucard').getAttribute('data-uid')]);
+      select('#sort-units', 'cost');
+      var costs = qa('.ucard').map(function (n) { return dbg.unitCost(currentDeck(), Number(n.getAttribute('data-uid'))); });
+      ok('点数排序生效', costs.every(function (n,i) { return !i || costs[i-1] <= n; }));
+    });
+    await section('一处改装入口、逐槽选择和恢复默认', async function () {
+      var cards = qa('.ucard'), candidate = cards.find(function (node) {
+        var id = Number(node.dataset.uid);
+        return !currentDeck().entries[id] && (dbg.UNIT[id].mods || []).filter(function (s) { return s.opts.length > 1; }).length >= 2;
+      });
+      ok('可改装单位各有一个入口，卡面不堆叠槽位和选项', cards.every(function (node) {
+        var canModify = (dbg.UNIT[node.dataset.uid].mods || []).length > 0;
+        return qa('[data-act="configure"]', node).length === (canModify ? 1 : 0) && !q('[data-slot], [data-opt], .umod', node);
+      }));
+      need(candidate, '没有找到多槽可选的单位'); modUid = Number(candidate.dataset.uid);
+      var unit = dbg.UNIT[modUid], usable = unit.mods.filter(function (s) { return s.opts.length > 1; });
+      modSlot = usable[0]; chosenMod = modSlot.opts.find(function (o) { return o.id !== dbg.currentOpt(currentDeck(), modUid, modSlot).id; });
+      function trigger() { return q('[data-act="configure"]', card(modUid)); }
+      function slot(id) { return q('.sheet button[data-slot="' + id + '"]'); }
+      function option(id) { return q('.sheet [data-mod="' + modSlot.id + '"][data-opt="' + id + '"]'); }
+      var before = JSON.stringify(currentDeck()), baseline = q('.loadout-summary', card(modUid)).textContent;
+      click(trigger(), '打开改装'); await pause();
+      ok('初次只显示每个槽位的当前配置', qa('.sheet [data-slot][aria-expanded="false"]').length === unit.mods.length && !q('.sheet .mopt'));
+      click(slot(modSlot.id), '展开第一槽'); click(slot(usable[1].id), '切换至第二槽');
+      ok('每次只展开一个槽位', qa('.sheet [data-slot][aria-expanded="true"]').length === 1 && !!q('.sheet [data-mod="' + usable[1].id + '"]') && !option(chosenMod.id));
+      closeSheet(); await pause();
+      ok('打开、查看、关闭均不改草稿并归还焦点', JSON.stringify(currentDeck()) === before && doc.activeElement === trigger());
+      click(trigger(), '重新打开改装'); click(slot(modSlot.id), '查看选项');
+      var optionImages = qa('.sheet .mopt .equipment-image img');
+      await Promise.all(optionImages.map(function (im) { return im.decode(); }));
+      ok('每个改装选项显示可解码的装备图标', optionImages.length === modSlot.opts.length && optionImages.every(function (im) { return im.naturalWidth > 0; }));
+      var originalId = dbg.currentOpt(currentDeck(), modUid, modSlot).id;
+      click(option(originalId), '点按当前配置');
+      ok('仅点当前选项不会加入单位', JSON.stringify(currentDeck()) === before);
+      var scroll = q('.sheet-card'); scroll.scrollTop = Math.min(120, scroll.scrollHeight-scroll.clientHeight); var beforeY = scroll.scrollTop;
+      click(option(chosenMod.id), '选择不同配置'); await pause();
+      ok('备选项写入草稿并加入该单位', currentDeck().entries[modUid] === 1 && currentDeck().mods[modUid][modSlot.id] === chosenMod.id);
+      ok('所选配置有唯一可访问的选中状态', qa('.sheet [data-mod][aria-pressed="true"]').length === 1 && option(chosenMod.id).getAttribute('aria-pressed') === 'true');
+      ok('所选项、槽位和卡面同步显示同一图标', q('img', option(chosenMod.id)).src === q('img', slot(modSlot.id)).src &&
+        q('img', slot(modSlot.id)).src === q('img', trigger()).src && !!q('.choice-indicator', option(chosenMod.id)));
+      var afterCard = q('.sheet-card'), maxY = Math.max(0, afterCard.scrollHeight-afterCard.clientHeight);
+      ok('改装后保留滚动位置', Math.abs(afterCard.scrollTop-Math.min(beforeY,maxY)) <= 2, afterCard.scrollTop+'/'+beforeY);
+      await atWidths('改装面板'); closeSheet(); await pause();
+      ok('改装后卡面摘要更新', q('.loadout-summary', card(modUid)).textContent !== baseline);
+      click(q('.uname', card(modUid)), '单位详情'); click(q('[data-tab="mods"]', q('.sheet')), '改装页签');
+      ok('详情改装复用逐槽折叠布局', qa('.sheet [data-slot][aria-expanded="false"]').length === unit.mods.length && !q('.sheet .mopt'));
+      click(slot(modSlot.id), '展开同一槽位'); click(option(originalId), '恢复默认');
+      ok('恢复默认会清除该槽改装并保留单位', currentDeck().entries[modUid] === 1 && !(currentDeck().mods[modUid] || {})[modSlot.id] && option(originalId).getAttribute('aria-pressed') === 'true');
+      closeSheet(); ok('恢复默认后卡面摘要同步', q('.loadout-summary', card(modUid)).textContent === baseline);
+    });
+    await section('抽屉与未保存退出', async function () {
+      click(q('#deckbtn'), '卡组抽屉'); ok('抽屉显示当前单位', !!q('.sheet .dlist') && qa('.sheet .drow').length === Object.keys(currentDeck().entries).length);
+      var removeRow = qa('.sheet .drow').filter(function (row) { return currentDeck().entries[row.getAttribute('data-uid')] === 1; })[0];
+      need(removeRow, 'Drawer unit with quantity one absent');
+      var removedUid = removeRow.getAttribute('data-uid'), entriesBefore = Object.keys(currentDeck().entries).length;
+      click(q('[data-act="minus"]', removeRow), '抽屉数量减到零');
+      ok('抽屉减到零移除单位并更新计数', !currentDeck().entries[removedUid] && !q('.sheet .drow[data-uid="'+removedUid+'"]') && qa('.sheet .drow').length === entriesBefore-1);
+      await atWidths('卡组抽屉'); need(fw.BA_NAV && typeof fw.BA_NAV.back === 'function', 'Native back bridge absent'); fw.BA_NAV.back();
+      ok('原生返回桥接优先关闭面板', !q('.sheet') && dbg.getView().name === 'build');
+      click(q('#back'), '未保存返回'); ok('保存退出、放弃、继续编辑三项齐全', !!q('#dialog-confirm') && !!q('#dialog-discard') && !!q('#dialog-cancel'));
+      click(q('#dialog-cancel'), '继续编辑'); ok('继续编辑保留草稿', dbg.getView().name === 'build' && Object.keys(currentDeck().entries).length > 0 && !q('.modal-backdrop'));
+      click(q('#back'), '再次返回'); click(q('#dialog-discard'), '放弃修改');
+      ok('放弃后存储仍是空卡组', dbg.getView().name === 'list' && Object.keys(saved(deckId).entries).length === 0);
+      click(q('.deckcard[data-id="'+deckId+'"]'), '打开 QA 卡组'); click(q('#edit'), '编辑 QA 卡组');
+      var tab = q('[data-sec="veh"]'); if (tab) click(tab, '载具分区');
+      click(q('[data-act="configure"]', card(modUid)), '配置要保存的单位');
+      click(q('.sheet [data-slot="' + modSlot.id + '"]'), '展开已验证的槽位');
+      click(q('.sheet [data-mod="' + modSlot.id + '"][data-opt="' + chosenMod.id + '"]'), '选择配置'); closeSheet();
+      ok('底部提供明确保存入口', !!q('#save-deck'));
+      click(q('#save-deck'), '底部保存完成');
+      ok('底部完成进入详情并保存', dbg.getView().name === 'detail' && Object.keys(saved(deckId).entries).length === 1);
+      ok('非默认改装随卡组保存', saved(deckId).mods[modUid][modSlot.id] === chosenMod.id);
+      var config = q('.deck-entry-config');
+      ok('已保存改装详情默认收起', !!config && !config.open);
+      click(q('summary', config), '展开卡组配置');
+      ok('点击可读配置详情', config.open && config.innerText.trim().length > q('summary', config).innerText.trim().length);
+      ok('保存的改装清单显示所选型号图标', q('dd img', config).getAttribute('src') === fw.BACore.modVisuals.option(dbg.UNIT[modUid], modSlot, chosenMod).src);
+      sourceSnapshot = JSON.stringify(currentDeck().entries);
+      var match = q('#app').textContent.match(/BA3\.[A-Za-z0-9_-]+/); need(match, 'Share code absent'); originalCode = match[0];
+      ok('详情显示真实 BA3 口令', !!originalCode); checkPageCopy('卡组详情'); await atWidths('详情');
+    });
+    await section('分享导入与删除确认', async function () {
+      click(q('#back'), '返回首页'); input('#deck-search', token); ok('首页搜索保留 QA 卡组', !!q('.deckcard[data-id="'+deckId+'"]'));
+      input('#deck-search', 'not-a-deck-'+token); ok('首页搜索确实过滤', qa('.deckcard[data-id]').length === 0); input('#deck-search', '');
+      var opener = q('#importcode'); click(opener, '导入口令'); ok('导入使用自绘输入框', !!q('.modal-backdrop') && !!q('#dialog-input'));
+      escapeKey(); await pause(); ok('Escape 取消对话框并归还焦点', !q('.modal-backdrop') && doc.activeElement === opener);
+      click(q('#importcode'), '重新导入'); input('#dialog-input', originalCode); click(q('#dialog-confirm'), '确认导入');
+      var imported = remember(), importedId = imported.id;
+      ok('BA3 导入往返一致', dbg.getView().name === 'detail' && JSON.stringify(imported.entries) === sourceSnapshot && imported.specs.length === 2);
+      ok('BA3 分享保留所选改装', imported.mods[modUid][modSlot.id] === chosenMod.id);
+      click(q('#del'), '请求删除'); ok('确认前卡组仍在', !!saved(importedId)); click(q('#dialog-cancel'), '取消删除');
+      ok('取消删除保留卡组', !!saved(importedId) && dbg.getView().name === 'detail');
+      click(q('#del'), '重新删除'); click(q('#dialog-confirm'), '确认删除'); ok('仅删除本轮导入卡组', !saved(importedId) && !!saved(deckId));
+    });
+    await section('独立图鉴与设置', async function () {
+      click(q('[data-nav="catalog"]'), '单位图鉴'); checkPageCopy('兵器库');
+      ok('兵器库未筛选时没有重复的单位总计', !q('#catalog-count') || !q('#catalog-count').innerText.trim());
+      ok('图鉴提供国家、分类和搜索', !!q('#catalog-country') && !!q('#catalog-section') && !!q('#q'));
+      select('#catalog-country', '2'); select('#catalog-section', 'veh'); var visible = qa('.ucard');
+      ok('图鉴筛选实际生效', visible.length > 0 && visible.every(function (node) { var u = dbg.UNIT[node.getAttribute('data-uid')]; return u.country === 2 && u.section === 'veh'; }));
+      var prior = JSON.stringify(dbg.store.dump()); click(q('.uname', visible[0]), '图鉴单位');
+      ok('独立浏览不改已保存卡组', !!q('.sheet') && JSON.stringify(dbg.store.dump()) === prior); await atWidths('图鉴详情'); closeSheet();
+      select('#catalog-country', 'all'); select('#catalog-section', 'all');
+      var sample;
+      fw.BA_DATA.units.forEach(function (unit) {
+        (unit.mods || []).forEach(function (slot) {
+          if (slot.opts.length < 2) return;
+          slot.opts.forEach(function (option) {
+            if (!option.d && option.n && (!sample || option.n.length > sample.option.n.length)) sample = {unit:unit, slot:slot, option:option};
+          });
+        });
+      });
+      need(sample && sample.option.n.length >= 30, '数据中无长名称改装选项');
+      input('#q', sample.unit.name); click(q('.uname', card(sample.unit.id)), '预览含长型号的单位');
+      click(q('.sheet [data-tab="mods"]'), '预览改装'); click(q('.sheet [data-slot="'+sample.slot.id+'"]'), '展开长名称槽位');
+      var choice = q('.sheet [data-mod="'+sample.slot.id+'"][data-opt="'+sample.option.id+'"]');
+      need(choice, '长名称选项缺失');
+      frame.style.width = '320px'; frame.style.height = '540px'; await pause();
+      var price = q('.choice-price', choice), name = q('.choice-name', choice);
+      var pressBox = choice.getBoundingClientRect(), priceBox = price.getBoundingClientRect(), nameBox = name.getBoundingClientRect();
+      ok('320px 窄屏长型号与价格互不遮挡', pressBox.width > 0 && choice.scrollWidth <= choice.clientWidth + 1 && nameBox.right <= priceBox.left + 1 && priceBox.right <= pressBox.right + 1);
+      ok('长型号保留可辨认的名称和完整原名', name.innerText.trim().length > 0 && choice.title === sample.option.n);
+      var comparison = q('.loadout-comparison');
+      if (comparison) {
+        ok('武器变化按需查看', !comparison.open);
+        click(q('summary', comparison), '对比武器变化'); ok('展开可读实际变化', comparison.open && /装入|移除/.test(comparison.innerText));
+      }
+      var scroller = q('.sheet-card'); scroller.scrollTop = Math.min(160, scroller.scrollHeight-scroller.clientHeight);
+      var oldOffset = scroller.scrollTop;
+      click(choice, '试选预览配置'); await pause();
+      ok('兵器库修改预览状态并保留原有卡组', q('.sheet [data-opt="'+sample.option.id+'"]').getAttribute('aria-pressed') === 'true' && JSON.stringify(dbg.store.dump()) === prior);
+      scroller = q('.sheet-card');
+      ok('窄屏长改装页保持实际滚动位置', oldOffset > 0 && Math.abs(scroller.scrollTop-Math.min(oldOffset,scroller.scrollHeight-scroller.clientHeight)) <= 2, oldOffset+'/'+scroller.scrollTop);
+      frame.style.width = '390px'; frame.style.height = '900px'; await pause(); closeSheet();
+      var infantry = fw.BA_DATA.units.find(function (u) { return u.section === 'inf' && u.squad; });
+      input('#q', infantry.name); click(q('.uname', card(infantry.id)), '查看步兵运输配置'); click(q('.sheet [data-tab="trans"]'), '运输页');
+      var carriers = qa('.sheet [data-tr]').filter(function (node) { return Number(node.dataset.tr) > 0; });
+      var carrier = carriers.find(function (node) { return (dbg.UNIT[node.dataset.tr].mods || []).some(function (s) { return s.opts.length > 1; }); });
+      need(carrier && carriers.length > 1, '无可换装运输载具');
+      var carrierId = Number(carrier.dataset.tr), alternativeId = carriers.find(function (node) { return Number(node.dataset.tr) !== carrierId; }).dataset.tr;
+      click(carrier, '选运输载具'); click(q('.sheet [data-tcn="2"]'), '选择两份运输');
+      var carrierSlot = dbg.UNIT[carrierId].mods.find(function (s) { return s.opts.length > 1; });
+      ok('运输车改装初始收起', !q('.sheet [data-topt]') && !!q('.sheet [data-tslot="'+carrierSlot.id+'"][aria-expanded="false"]'));
+      click(q('.sheet [data-tslot="'+carrierSlot.id+'"]'), '展开运输车改装');
+      var carrierChoice = q('.sheet [data-topt][aria-pressed="false"]'); var carrierOptId = Number(carrierChoice.dataset.topt);
+      click(carrierChoice, '选择运输车改装');
+      ok('运输改装只写入该单位的运输配置', currentDeck().modsTr[infantry.id][carrierSlot.id] === carrierOptId && !currentDeck().mods[infantry.id] && currentDeck().trans[infantry.id].n === 2);
+      click(q('.sheet [data-tr="'+alternativeId+'"]'), '切换运输载具');
+      ok('换载具时移除前一辆的改装并保留运输数量', !currentDeck().modsTr[infantry.id] && currentDeck().trans[infantry.id].n === 2 && currentDeck().trans[infantry.id].id === Number(alternativeId));
+      closeSheet();
+      ok('运输预览没有改写已保存卡组', JSON.stringify(dbg.store.dump()) === prior);
+      input('#q', 'no-match-'+token); ok('图鉴空结果', qa('.ucard').length === 0); click(q('#clear-search'), '清空图鉴搜索');
+      ok('清空图鉴搜索恢复列表', qa('.ucard').length > 0); await atWidths('图鉴');
+      click(q('[data-nav="settings"]'), '设置'); checkPageCopy('设置');
+      ok('设置保留规则参数并移除数据库规模展示', !!q('#rRatio') && !/炮塔\s*\/\s*本地调价|单位\s*\/\s*专精/.test(q('#app').innerText));
+      await atWidths('设置'); click(q('[data-nav="list"]'), '返回首页');
+      ok('导航返回卡组列表', dbg.getView().name === 'list');
+    });
+    await section('保存退出', async function () {
+      if (dbg.getView().name !== 'list') click(q('[data-nav="list"]'), '返回卡组首页');
+      input('#deck-search', ''); click(q('.deckcard[data-id="'+deckId+'"]'), '打开 QA 卡组'); click(q('#edit'), '编辑');
+      var first = q('.ucard'); need(first, 'No card in section'); click(q('[data-act="add"]', first) || q('[data-act="plus"]', first), '增加编辑');
+      click(q('#back'), '未保存返回'); click(q('#dialog-confirm'), '保存退出');
+      ok('保存退出回首页并保留编辑', dbg.getView().name === 'list' && Object.keys(saved(deckId).entries).length >= 1);
+    });
+    finish();
+  };
+  function finish() {
+    if (dbg) {
+      createdIds.forEach(function (id) { if (existingIds.indexOf(id) < 0) dbg.store.removeDeck(id); });
+      var remaining = dbg.loadDecks().map(function (d) { return d.id; }), after = dbg.store.dump();
+      ok('现有卡组及内容全部保留', existingIds.every(function (id) { return remaining.indexOf(id) >= 0 && after[id] === beforeStore[id]; }));
+      ok('本轮 QA 卡组已清理', createdIds.every(function (id) { return remaining.indexOf(id) < 0; }));
+    }
+    ok('页面无未处理异常', errors.length === 0, errors.length ? errors.join(' | ') : undefined);
+    state.done = true; state.failed = failed; state.passed = assertions-failed; state.createdIds = createdIds.slice();
+    document.title = failed ? 'BROWSER-V2-FAIL' : 'BROWSER-V2-PASS'; print();
+  }
+  var base = new URL('../', location.href).href.replace(/&/g,'&amp;').replace(/"/g,'&quot;');
+  var scripts = ['core/deck.js','core/rules.js','core/mod-visuals.js','core/codec.js','core/store.js','core/native-storage.js','data.js','my_decks.js','app.js'];
+  frame.srcdoc = '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">' +
+    '<base href="'+base+'"><link rel="stylesheet" href="ui.css"><link rel="stylesheet" href="loadout.css"></head><body><div class="app" id="app"></div><div class="toast" id="toast" role="status" aria-live="polite"></div>' +
+    scripts.map(function (src) { return '<script src="'+src+'"><\/script>'; }).join('') + '</body></html>';
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="24" viewBox="0 0 32 24" fill="none" stroke="#dbe8df" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+  <style>g{display:none}g:target{display:inline}</style>
+  <g id="variant"><path d="m16 3 10 5-10 5L6 8l10-5Zm-10 9 10 5 10-5M6 16l10 5 10-5"/></g>
+  <g id="mobility"><path d="M8 10h16l3 5H5l3-5Zm2 7h13a2 2 0 0 1 0 4H10a2 2 0 0 1 0-4Zm1-10h8"/></g>
+  <g id="weapon"><path d="M3 10h9l3-2h7v2h7v2h-9l-2 3h-5l-2 3H8l2-6H5l-2 2v-4Z"/></g>
+  <g id="sensor"><circle cx="16" cy="12" r="8"/><path d="m16 12 6-6m-6 10a4 4 0 1 1 4-4"/></g>
+  <g id="armor"><path d="m16 3 9 3v6q0 5-9 9-9-4-9-9V6l9-3Z"/><path d="m12 11 4 2 4-2"/></g>
+  <g id="protection"><path d="m16 4 7 3v5q0 4-7 8-7-4-7-8V7l7-3Zm-13 6 4 1m18 0 4-1"/></g>
+  <g id="squad"><circle cx="16" cy="8" r="3"/><path d="M10 19v-2a6 6 0 0 1 12 0v2H10Zm-6-1v-2a4 4 0 0 1 4-4m16 0a4 4 0 0 1 4 4v2"/><circle cx="7.5" cy="8" r="2"/><circle cx="24.5" cy="8" r="2"/></g>
+  <g id="empty"><path d="M6 6v12h20V6M11 12h10"/></g>
+</svg>

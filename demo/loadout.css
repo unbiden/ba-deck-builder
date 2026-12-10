@@ -1,0 +1,207 @@
+/* Unit cards keep the current configuration together with its editing entry. */
+.configure-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 14px;
+  grid-template-areas: "label arrow" "summary arrow";
+  align-items: center;
+  column-gap: 5px;
+  min-height: 48px;
+  margin: 0 11px 8px;
+  padding: 7px 0 5px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink2);
+  text-align: left;
+}
+.configure-title {
+  grid-area: label;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.configure-title svg { width: 14px; height: 14px; }
+.configure-entry > .icon { grid-area: arrow; color: var(--ink3); }
+.configure-entry > .icon svg { width: 14px; height: 14px; }
+.loadout-summary {
+  grid-area: summary;
+  overflow: hidden;
+  color: var(--ink3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 1.6;
+}
+.configure-entry.changed .loadout-summary { color: var(--green); }
+.configure-entry.changed {
+  grid-template-columns: 32px minmax(0, 1fr) 14px;
+  grid-template-areas: "picture label arrow" "picture summary arrow";
+  column-gap: 7px;
+}
+.configure-entry.changed .equipment-image { grid-area: picture; width: 32px; height: 32px; padding: 3px; }
+.configure-entry:active, .drawer-unit:active { background: var(--panel2); }
+
+.equipment-image {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 60px;
+  height: 42px;
+  padding: 5px;
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+  background: #121a20;
+}
+.equipment-image img { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; }
+.unit-miniature { width: 48px; height: 36px; flex: none; object-fit: cover; border-radius: 7px; }
+.sheet-card > .hero { aspect-ratio: 3 / 2; object-fit: contain; background: #0d1216; }
+.photo-credit { margin: -10px 0 12px; color: var(--ink3); font-size: 10px; text-align: right; }
+.sheet-hd.unit-heading { flex-wrap: nowrap; }
+.sheet-hd.unit-heading h2 { flex: 1; }
+.sheet-hd.unit-heading .pill { order: 0; white-space: nowrap; }
+
+/* Keep the bottom sheet anchored while a slot is opened or closed. */
+.loadout-sheet .sheet-card { height: min(77dvh, 590px); }
+.loadout-heading {
+  position: sticky;
+  top: -12px;
+  z-index: 1;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  margin: 0;
+  padding: 6px 0 12px;
+  background: var(--bg2);
+}
+.loadout-heading > div { min-width: 0; }
+.loadout-heading h2 { font-size: 20px; font-weight: 600; }
+.loadout-heading p { margin: 2px 0 0; color: var(--ink2); font-size: 13px; overflow-wrap: anywhere; }
+.loadout-heading .iconbtn { border-radius: 50%; background: var(--panel); }
+.loadout-price {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 4px 0 12px;
+  color: var(--ink3);
+  font-size: 12px;
+}
+.loadout-price strong { color: var(--ink); font-family: var(--num); font-size: 21px; font-weight: 500; }
+.loadout-price small { margin-left: 4px; color: var(--ink3); font: 12px var(--font); }
+.loadout-note { margin: 14px 2px; color: var(--ink3); font-size: 12px; line-height: 1.7; }
+.loadout-slots { overflow: clip; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); }
+.loadout-slot + .loadout-slot { border-top: 1px solid var(--line); }
+.slot-toggle {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 64px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+}
+.slot-copy { display: grid; gap: 1px; }
+.slot-label { color: var(--ink3); font-size: 11px; }
+.slot-value { color: var(--ink); font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.loadout-slot.changed .slot-value { color: var(--green); }
+.slot-toggle > .icon { color: var(--ink3); transform: rotate(90deg); }
+.slot-toggle > .icon svg { width: 14px; height: 14px; }
+.slot-toggle[aria-expanded=true] > .icon { transform: rotate(-90deg); }
+.slot-toggle[aria-expanded=true] { background: var(--panel2); }
+.slot-toggle:focus-visible, .slot-options .mopt:focus-visible, .loadout-comparison summary:focus-visible,
+.weapon-alternatives summary:focus-visible, .deck-entry-config summary:focus-visible { outline: 2px solid var(--green); outline-offset: -2px; }
+.slot-options { padding: 0 8px 8px; background: var(--bg2); }
+.slot-options[hidden] { display: none; }
+.option-head { display: flex; justify-content: space-between; padding: 9px 6px 5px; color: var(--ink3); font-size: 11px; }
+.slot-options .mopt {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 9px;
+  align-items: center;
+  min-height: 56px;
+  padding: 10px 6px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+.slot-options .mopt:last-of-type { border-bottom-color: transparent; }
+.slot-options .mopt.on { background: var(--greenBg); border-radius: 8px; border-bottom-color: transparent; }
+.mopt.on .equipment-image { border-color: var(--greenLine); }
+.mopt.on .choice-price { color: var(--green); }
+.choice-indicator {
+  position: absolute;
+  bottom: -3px;
+  right: -3px;
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border: 1px solid var(--bg);
+  border-radius: 50%;
+  background: var(--green);
+  color: var(--bg);
+}
+.choice-indicator svg { width: 10px; height: 10px; stroke-width: 3; }
+.choice-name { color: var(--ink2); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.mopt.on .choice-name { color: var(--ink); font-weight: 600; }
+.choice-name small { display: inline-block; margin-left: 6px; color: var(--ink3); font-size: 11px; font-weight: 400; }
+.choice-price { color: var(--ink2); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.loadout-comparison, .weapon-alternatives { margin-top: 8px; border-top: 1px solid var(--line); }
+.loadout-comparison > summary, .weapon-alternatives > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 6px;
+  color: var(--ink2);
+  font-size: 13px;
+  cursor: pointer;
+  list-style: none;
+}
+.loadout-comparison > summary::-webkit-details-marker, .weapon-alternatives > summary::-webkit-details-marker,
+.deck-entry-config > summary::-webkit-details-marker { display: none; }
+.loadout-comparison summary svg, .weapon-alternatives summary svg, .deck-entry-config summary svg { width: 14px; height: 14px; }
+.loadout-comparison[open] > summary .icon, .weapon-alternatives[open] > summary .icon,
+.deck-entry-config[open] > summary .icon { transform: rotate(90deg); }
+.loadout-comparison > div { padding: 8px 6px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.comparison-option { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 9px; align-items: start; }
+.comparison-option .equipment-image { width: 42px; height: 30px; padding: 3px; }
+.loadout-comparison b { color: var(--ink); font-size: 12px; }
+.loadout-comparison p { margin: 2px 0; color: var(--ink2); font-size: 12px; }
+.equipment-label { margin: 14px 0 8px; color: var(--ink2); font-size: 13px; font-weight: 600; }
+.weapon-group .th { margin-bottom: 3px; }
+.weapon-group .wrow { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; }
+.weapon-copy { display: grid; gap: 2px; }
+.weapon-group .wd { color: var(--ink2); font: 11px/1.6 var(--font); }
+
+.drawer-unit { display: flex; flex: 1; min-width: 0; min-height: 44px; align-items: center; gap: 9px; padding: 0; border: 0; background: transparent; text-align: left; }
+.drawer-unit .dn span { font: 11px/1.5 var(--font); }
+.drawer-unit > .icon { color: var(--ink3); }
+.drawer-unit > .icon svg { width: 13px; height: 13px; }
+.deck-entry-line { display: flex; align-items: center; gap: 10px; min-height: 54px; padding: 10px 2px; list-style: none; }
+.deck-entry-config > summary { cursor: pointer; }
+.deck-entry-line + .deck-entry-line, .deck-entry-config + .deck-entry-line,
+.deck-entry-line + .deck-entry-config, .deck-entry-config + .deck-entry-config { border-top: 1px solid var(--line); }
+.deck-entry-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.deck-entry-cost { flex: 0 0 auto; text-align: right; font-variant-numeric: tabular-nums; }
+.deck-entry-line b { display: block; color: var(--ink); font-size: 13px; font-weight: 500; }
+.deck-entry-line small { display: block; margin-top: 2px; color: var(--ink3); font-size: 11px; }
+.deck-entry-line > .icon { color: var(--ink3); }
+.deck-entry-parts { margin: 0 0 10px; padding: 5px 10px; border-radius: 10px; background: var(--bg2); }
+.deck-entry-parts > div { display: grid; grid-template-columns: minmax(60px, .8fr) minmax(0, 1.5fr); gap: 8px; padding: 5px 0; font-size: 12px; }
+.deck-entry-parts dt { color: var(--ink3); }
+.deck-entry-parts dd { display: flex; align-items: center; justify-content: end; gap: 6px; margin: 0; color: var(--ink2); text-align: right; overflow-wrap: anywhere; }
+.deck-entry-parts .equipment-image { width: 38px; height: 26px; padding: 3px; }
+.deck-entry-parts dt { align-self: center; }
+@media (max-width: 359px) {
+  .slot-options .equipment-image { width: 48px; height: 36px; padding: 3px; }
+  .drow .drawer-unit { flex-basis: 100%; }
+  .drawer-unit .dn { flex-basis: auto; }
+}

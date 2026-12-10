@@ -1,0 +1,37 @@
+# Local research, source archives, personal decks and device QA
+/_research/
+/_checks/
+/_packaging/
+/_private/
+/demo/_backup/
+/demo/_checks/
+/demo/_ui_ref/
+/demo/_test/shots/
+/demo/img/
+/demo/assets.json
+/a6443eafa869b741e12fa6dfa28af09d.jpg
+/断箭_数据解密说明.md
+/断箭配卡小程序_可行性报告.md
+/断箭配卡Demo_解析报告.md
+
+# Android tools, build products and signing material
+/_android/tools/
+/_android/.tmp/
+/_android/build/
+*.apk
+*.idsig
+*.keystore
+*.jks
+*.p12
+*.pem
+local.properties
+
+# Local configuration and caches
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+node_modules/
+.DS_Store
+Thumbs.db
